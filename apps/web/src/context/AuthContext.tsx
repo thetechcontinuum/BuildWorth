@@ -6,6 +6,7 @@ export interface UserSession {
   id?: string;
   email: string;
   name: string;
+  role?: "USER" | "ADMIN" | "REVIEWER";
   tier: "FREE" | "PRO" | "TEAM" | "ENTERPRISE";
   isSubscribed: boolean;
   trialDaysLeft?: number;
@@ -37,6 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             id: data.user.id,
             email: data.user.email,
             name: data.user.name || data.user.email.split("@")[0],
+            role: data.user.role || "USER",
             tier: data.user.tier || "FREE",
             isSubscribed: data.user.tier !== "FREE",
             trialDaysLeft: 14,

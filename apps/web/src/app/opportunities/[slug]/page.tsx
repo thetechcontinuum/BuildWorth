@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
-import { ArrowLeft, Users, AlertTriangle, ShieldCheck } from "lucide-react";
-import { ClaimType, OpportunityBlueprint } from "@buildworth/shared";
+import { ArrowLeft, Users, AlertTriangle, ShieldCheck, Scale, Clock, DollarSign, Target, FlaskConical } from "lucide-react";
+import { ClaimType, OpportunityBlueprint, formatMoneyRange } from "@buildworth/shared";
 import { getStoredOpportunityBySlug, StoredOpportunity } from "@/lib/opportunity-store";
 import { cookies } from "next/headers";
 import { prisma, resolveServerSession } from "@buildworth/database";
@@ -31,6 +31,7 @@ import { CompetitionWedgeSection } from "@/components/blueprint/CompetitionWedge
 import { First20CustomersPlan } from "@/components/blueprint/First20CustomersPlan";
 import { LockedSectionPaywall } from "@/components/LockedSectionPaywall";
 import { OpportunityExportControls } from "@/components/OpportunityExportControls";
+import { WatchOpportunityButton } from "@/components/WatchOpportunityButton";
 
 export const dynamic = "force-dynamic";
 
@@ -743,16 +744,26 @@ export default async function OpportunityDetailPage({
           <ArrowLeft className="w-3.5 h-3.5" /> Back to Opportunity Feed
         </Link>
 
-        {/* Pro Export Controls */}
-        <OpportunityExportControls
-          slug={opp.slug}
-          isLocked={opportunityDTO.isLocked}
-          exportLockDescriptor={opportunityDTO.lockedSections.exports}
-          initialShowUpgradeModal={
-            searchParams?.modal === "export_blocked" ||
-            searchParams?.view === "export_modal"
-          }
-        />
+        <div className="flex items-center gap-2 flex-wrap">
+          <WatchOpportunityButton opportunitySlug={opp.slug} size="md" />
+          <Link
+            href={`/compare?slugs=${encodeURIComponent(opp.slug)}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-200 transition-colors"
+          >
+            <Scale className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Compare</span>
+          </Link>
+          {/* Pro Export Controls */}
+          <OpportunityExportControls
+            slug={opp.slug}
+            isLocked={opportunityDTO.isLocked}
+            exportLockDescriptor={opportunityDTO.lockedSections.exports}
+            initialShowUpgradeModal={
+              searchParams?.modal === "export_blocked" ||
+              searchParams?.view === "export_modal"
+            }
+          />
+        </div>
       </div>
 
       {/* Verification Status & Transparency Banner */}
@@ -792,6 +803,63 @@ export default async function OpportunityDetailPage({
         oneSentenceSummary={opportunityDTO.summary}
         slug={opportunityDTO.slug}
       />
+
+      {/* 30-Second TL;DR Snapshot */}
+      <section className="p-5 rounded-2xl bg-zinc-900/70 border border-zinc-800 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
+            30-Second TL;DR Snapshot
+          </h2>
+          <span className="text-xs text-zinc-500">
+            Scan the core viability signals before diving into the full blueprint
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1">
+            <div className="flex items-center gap-1.5 text-zinc-400 font-medium">
+              <Target className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Target Buyer</span>
+            </div>
+            <p className="text-zinc-100 font-semibold leading-snug">
+              {opp.buyer.replace("[Assumption] Inferred Buyer: ", "")}
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1">
+            <div className="flex items-center gap-1.5 text-zinc-400 font-medium">
+              <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Est. MVP Cost & Speed</span>
+            </div>
+            <p className="text-zinc-100 font-semibold font-mono">
+              {formatMoneyRange(opp.costRange)}
+            </p>
+            <p className="text-zinc-400 font-mono inline-flex items-center gap-1">
+              <Clock className="w-3 h-3" /> {opp.timeToMvpWeeks.min}–{opp.timeToMvpWeeks.max} weeks
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1">
+            <div className="flex items-center gap-1.5 text-zinc-400 font-medium">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+              <span>Primary Risk / Gap</span>
+            </div>
+            <p className="text-zinc-300 leading-snug line-clamp-3">
+              {opp.majorRisks?.[0] || "Direct buyer willingness-to-pay requires field validation."}
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1">
+            <div className="flex items-center gap-1.5 text-zinc-400 font-medium">
+              <FlaskConical className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Cheapest Next Test</span>
+            </div>
+            <p className="text-zinc-300 leading-snug line-clamp-3">
+              {opp.recommendedExperiment || "Run 5 discovery interviews with target buyers before building."}
+            </p>
+          </div>
+        </div>
+      </section>
 
       {/* Founder Fit Panel */}
       <FounderFitDetailPanel

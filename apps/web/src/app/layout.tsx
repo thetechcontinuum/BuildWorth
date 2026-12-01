@@ -2,6 +2,7 @@ import "./globals.css";
 import React from "react";
 import Link from "next/link";
 import { AuthProvider } from "@/context/AuthContext";
+import { WatchlistProvider } from "@/context/WatchlistContext";
 import { HeaderNav } from "@/components/HeaderNav";
 
 export const metadata = {
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className="dark">
       <body className="min-h-screen flex flex-col bg-[#09090b] text-zinc-100 antialiased selection:bg-indigo-500 selection:text-white">
         <AuthProvider>
+          <WatchlistProvider>
           <HeaderNav />
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
             {children}
@@ -40,6 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               © {new Date().getFullYear()} BuildWorth. Evidence-first startup market intelligence.
             </p>
           </footer>
+          </WatchlistProvider>
         </AuthProvider>
       </body>
     </html>
