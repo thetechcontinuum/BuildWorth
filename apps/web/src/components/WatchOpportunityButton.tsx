@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Bookmark, BookmarkCheck, Loader2 } from "lucide-react";
 import Link from "next/link";
+import { useWatchlist } from "@/context/WatchlistContext";
+import { useAuth } from "@/context/AuthContext";
 
 interface WatchOpportunityButtonProps {
   opportunityId?: string;
@@ -17,95 +19,28 @@ export function WatchOpportunityButton({
   className = "",
   size = "sm",
 }: WatchOpportunityButtonProps) {
-  const [isWatched, setIsWatched] = useState(false);
-  const [watchId, setWatchId] = useState<string | null>(null);
+  const { getWatchEntry, toggleWatch } = useWatchlist();
+  const { openAuthModal } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [userTier, setUserTier] = useState<string | null>(null);
   const [showLimitModal, setShowLimitModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
-  useEffect(() => {
-    // Check initial watch state from /api/watchlist
-    async function checkWatchStatus() {
-      try {
-        const res = await fetch("/api/watchlist");
-        if (res.status === 401) {
-          setUserTier("ANONYMOUS");
-          return;
-        }
-        if (res.ok) {
-          const data = await res.json();
-          setUserTier(data.userTier || "FREE");
-          const existing = (data.watches || []).find(
-            (w: any) =>
-              w.opportunityId === opportunityId || w.opportunity?.slug === opportunitySlug,
-          );
-          if (existing) {
-            setIsWatched(true);
-            setWatchId(existing.id);
-          }
-        }
-      } catch {
-        // Ignored
-      }
-    }
-    checkWatchStatus();
-  }, [opportunityId, opportunitySlug]);
+  const isWatched = Boolean(getWatchEntry(opportunityId, opportunitySlug));
 
   const handleToggleWatch = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
 
-    if (userTier === "ANONYMOUS" || !userTier) {
-      setShowAuthModal(true);
-      return;
-    }
-
     setLoading(true);
-
-    if (isWatched && watchId) {
-      // Unwatch
-      try {
-        const res = await fetch(`/api/watchlist/${watchId}`, {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-        });
-        if (res.ok) {
-          setIsWatched(false);
-          setWatchId(null);
-        }
-      } catch (err) {
-        console.error("Unwatch error", err);
-      } finally {
-        setLoading(false);
+    try {
+      const result = await toggleWatch(opportunityId, opportunitySlug);
+      if (result.requiresAuth) {
+        setShowAuthModal(true);
+      } else if (result.upgradeRequired) {
+        setShowLimitModal(true);
       }
-    } else {
-      // Watch
-      try {
-        const res = await fetch("/api/watchlist", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            opportunityId: opportunityId || opportunitySlug,
-            radarEnabled: true,
-          }),
-        });
-
-        if (res.status === 403) {
-          const data = await res.json();
-          if (data.upgradeRequired) {
-            setShowLimitModal(true);
-          }
-        } else if (res.ok) {
-          const data = await res.json();
-          setIsWatched(true);
-          setWatchId(data.watch?.id || null);
-        }
-      } catch (err) {
-        console.error("Watch error", err);
-      } finally {
-        setLoading(false);
-      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -183,12 +118,15 @@ export function WatchOpportunityButton({
               >
                 Cancel
               </button>
-              <Link
-                href="/onboarding"
+              <button
+                onClick={() => {
+                  setShowAuthModal(false);
+                  openAuthModal();
+                }}
                 className="px-4 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition-colors"
               >
                 Sign In
-              </Link>
+              </button>
             </div>
           </div>
         </div>

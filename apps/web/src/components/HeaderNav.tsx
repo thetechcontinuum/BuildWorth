@@ -14,9 +14,11 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { useWatchlist } from "@/context/WatchlistContext";
 
 export function HeaderNav() {
   const { user, logout, isAuthModalOpen, openAuthModal, closeAuthModal, refreshSession } = useAuth();
+  const { watches } = useWatchlist();
   const [loginEmail, setLoginEmail] = useState("");
   const [sentMagicLink, setSentMagicLink] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -76,11 +78,18 @@ export function HeaderNav() {
               <Link href="/opportunities" className="hover:text-zinc-100 transition-colors">
                 Opportunities
               </Link>
-              <Link href="/admin/drafts" className="hover:text-amber-400 text-amber-400/90 transition-colors flex items-center gap-1">
-                Drafts <span className="text-[10px] px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono">STAGING</span>
-              </Link>
-              <Link href="/watchlist" className="hover:text-zinc-100 transition-colors">
-                Watchlist
+              {(activeUser?.role === "ADMIN" || activeUser?.role === "REVIEWER") && (
+                <Link href="/admin/drafts" className="hover:text-amber-400 text-amber-400/90 transition-colors flex items-center gap-1">
+                  Drafts <span className="text-[10px] px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono">ADMIN</span>
+                </Link>
+              )}
+              <Link href="/watchlist" className="hover:text-zinc-100 transition-colors flex items-center gap-1.5">
+                <span>Watchlist</span>
+                {watches.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                    {watches.length}
+                  </span>
+                )}
               </Link>
               <Link href="/compare" className="hover:text-zinc-100 transition-colors">
                 Compare

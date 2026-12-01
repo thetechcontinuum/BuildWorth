@@ -1,11 +1,34 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
-import { ArrowRight, ShieldCheck, AlertCircle, RotateCw } from "lucide-react";
+import {
+  ArrowRight,
+  ShieldCheck,
+  AlertCircle,
+  RotateCw,
+  Sparkles,
+  Clock,
+  DollarSign,
+  TrendingUp,
+  HelpCircle,
+} from "lucide-react";
 import { ScoreBadge, ConfidenceMeter } from "@buildworth/ui";
 import { formatMoneyRange } from "@buildworth/shared";
 import { StoredOpportunity } from "@/lib/opportunity-store";
+import { WatchOpportunityButton } from "@/components/WatchOpportunityButton";
+
+function pickOpportunityOfTheDay(list: StoredOpportunity[]): StoredOpportunity | null {
+  if (list.length === 0) return null;
+  const verified = list.filter((o) => o.publicationQualityStatus === "VERIFIED");
+  const pool = verified.length > 0 ? verified : list;
+  const ranked = [...pool].sort(
+    (a, b) => b.opportunityScore + b.confidenceScore - (a.opportunityScore + a.confidenceScore),
+  );
+  const topPool = ranked.slice(0, Math.min(ranked.length, 7));
+  const daySeed = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
+  return topPool[daySeed % topPool.length] || topPool[0] || null;
+}
 
 export function HomeTopOpportunitiesClient() {
   const [opportunities, setOpportunities] = useState<StoredOpportunity[]>([]);
@@ -37,43 +60,143 @@ export function HomeTopOpportunitiesClient() {
     fetchOpportunities();
   }, []);
 
-  const topOpportunities = opportunities.slice(0, 5);
+  const opportunityOfTheDay = useMemo(
+    () => pickOpportunityOfTheDay(opportunities),
+    [opportunities],
+  );
+
+  const gridOpportunities = useMemo(() => {
+    if (!opportunityOfTheDay) return opportunities.slice(0, 4);
+    return opportunities.filter((o) => o.slug !== opportunityOfTheDay.slug).slice(0, 4);
+  }, [opportunities, opportunityOfTheDay]);
+
+  const todayLabel = new Date().toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-8">
+      {/* Opportunity of the Day Spotlight */}
+      {!loading && !error && opportunityOfTheDay && (
+        <div className="p-6 rounded-2xl bg-gradient-to-br from-indigo-950/50 via-zinc-900/90 to-zinc-950 border border-indigo-500/30 shadow-xl space-y-5">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                <Sparkles className="w-3.5 h-3.5" /> Opportunity of the Day
+              </span>
+              <span className="text-xs font-mono text-zinc-400">{todayLabel}</span>
+              <span className="text-xs font-mono text-zinc-300 bg-zinc-800/80 px-2 py-0.5 rounded">
+                {opportunityOfTheDay.industry}
+              </span>
+            </div>
+            <ScoreBadge score={opportunityOfTheDay.opportunityScore} />
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+            <div className="lg:col-span-2 space-y-3">
+              <h2 className="text-2xl font-bold text-white tracking-tight leading-snug">
+                <Link
+                  href={`/opportunities/${opportunityOfTheDay.slug}`}
+                  className="hover:text-indigo-400 transition-colors"
+                >
+                  {opportunityOfTheDay.title}
+                </Link>
+              </h2>
+              <p className="text-sm text-zinc-300 leading-relaxed">
+                {opportunityOfTheDay.problemStatement || opportunityOfTheDay.summary}
+              </p>
+
+              {opportunityOfTheDay.proposedProduct && (
+                <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800/80 text-xs text-zinc-300">
+                  <span className="text-indigo-400 font-semibold">Proposed Wedge:</span>{" "}
+                  {opportunityOfTheDay.proposedProduct}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-5 pt-1 text-xs text-zinc-300">
+                <div>
+                  <span className="text-zinc-500">Buyer:</span>{" "}
+                  <strong className="text-white">
+                    {opportunityOfTheDay.buyer.replace("[Assumption] Inferred Buyer: ", "")}
+                  </strong>
+                </div>
+                <div className="inline-flex items-center gap-1 font-mono">
+                  <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{formatMoneyRange(opportunityOfTheDay.costRange)} MVP</span>
+                </div>
+                <div className="inline-flex items-center gap-1 font-mono">
+                  <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>
+                    {opportunityOfTheDay.timeToMvpWeeks.min}–{opportunityOfTheDay.timeToMvpWeeks.max} wks
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-zinc-950/70 border border-zinc-800 space-y-4">
+              <ConfidenceMeter confidence={opportunityOfTheDay.confidenceScore} />
+              <div className="text-xs text-zinc-400 space-y-1">
+                <div className="flex items-center gap-1.5 text-emerald-400 font-mono text-[11px]">
+                  <TrendingUp className="w-3.5 h-3.5" />
+                  <span>
+                    {opportunityOfTheDay.signalsCount} cited market signal
+                    {opportunityOfTheDay.signalsCount === 1 ? "" : "s"}
+                  </span>
+                </div>
+                {opportunityOfTheDay.recommendedExperiment && (
+                  <p className="line-clamp-2 text-zinc-400">
+                    <strong className="text-zinc-300">First test:</strong>{" "}
+                    {opportunityOfTheDay.recommendedExperiment}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <Link
+                  href={`/opportunities/${opportunityOfTheDay.slug}`}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors"
+                >
+                  Open Blueprint <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+                <WatchOpportunityButton opportunitySlug={opportunityOfTheDay.slug} size="md" />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Section Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h2 className="text-xl font-bold text-white tracking-tight">
             Latest Startup Opportunity Briefs
           </h2>
           <p className="text-sm text-zinc-400">
-            Actionable startup opportunity briefs synthesized from cited customer problem signals, with explicit assumptions and validation steps.
+            Scannable, evidence-backed briefs synthesized from real practitioner pain points.
           </p>
         </div>
         <Link
           href="/opportunities"
           className="text-sm font-medium text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
         >
-          View all briefs ({opportunities.length}) <ArrowRight className="w-3.5 h-3.5" />
+          View full feed ({opportunities.length}) <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {[1, 2, 3].map((idx) => (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {[1, 2, 3, 4].map((idx) => (
             <div
               key={idx}
-              className="p-6 rounded-xl bg-zinc-900/40 border border-zinc-800/60 animate-pulse space-y-6"
+              className="p-5 rounded-xl bg-zinc-900/40 border border-zinc-800/60 animate-pulse space-y-4"
             >
-              <div className="space-y-3">
-                <div className="flex justify-between items-center">
-                  <div className="h-4 bg-zinc-800 rounded w-1/4" />
-                  <div className="h-6 bg-zinc-800 rounded w-12" />
-                </div>
-                <div className="h-6 bg-zinc-800 rounded w-3/4" />
-                <div className="h-12 bg-zinc-800/60 rounded w-full" />
+              <div className="flex justify-between items-center">
+                <div className="h-4 bg-zinc-800 rounded w-1/3" />
+                <div className="h-6 bg-zinc-800 rounded w-12" />
               </div>
-              <div className="h-10 bg-zinc-800/40 rounded w-full" />
+              <div className="h-6 bg-zinc-800 rounded w-3/4" />
+              <div className="h-10 bg-zinc-800/60 rounded w-full" />
             </div>
           ))}
         </div>
@@ -94,168 +217,89 @@ export function HomeTopOpportunitiesClient() {
             </button>
           </div>
         </div>
-      ) : topOpportunities.length === 0 ? (
+      ) : gridOpportunities.length === 0 ? (
         <div className="p-8 text-center rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-3">
           <div className="inline-flex p-3 rounded-full bg-zinc-800/50 text-zinc-400 mb-1">
             <ShieldCheck className="w-6 h-6 text-zinc-500" />
           </div>
           <h3 className="text-base font-semibold text-white">No Opportunities Published Yet</h3>
           <p className="text-sm text-zinc-400 max-w-md mx-auto">
-            Continuous intelligence pipeline monitoring active. Fresh opportunity briefs appear here automatically as empirical market friction signals are processed and calibrated.
+            Continuous intelligence pipeline monitoring active. Fresh opportunity briefs appear here automatically.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {topOpportunities.map((op) => {
-            const alternativesList =
-              op.existingCompetitors && op.existingCompetitors.length > 0
-                ? op.existingCompetitors.slice(0, 2).join("; ")
-                : op.competitors && op.competitors.length > 0
-                ? op.competitors.map((c) => c.name).slice(0, 2).join("; ")
-                : op.existingWorkflow || "Manual scripts and ad-hoc engineering workarounds";
-            const commercialIndicator =
-              op.evidenceOfDemand?.[0] ||
-              op.evidenceOfWillingnessToPay?.[0] ||
-              `Backed by ${op.signalsCount} cited problem signal(s); direct budget commitment requires buyer validation.`;
-            const primaryGap =
-              op.majorRisks?.[0] ||
-              "Requires independent corroboration and direct buyer willingness-to-pay validation.";
-            const primaryAssumption =
-              op.majorAssumptions?.[0] ||
-              op.buyer;
-
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {gridOpportunities.map((op) => {
+            const isVerified = op.publicationQualityStatus === "VERIFIED";
             return (
               <div
                 key={op.slug}
-                className="p-6 rounded-xl bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700 transition-all flex flex-col justify-between space-y-5"
+                className="p-5 rounded-xl bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700 transition-all flex flex-col justify-between space-y-4"
               >
-                <div className="space-y-3.5">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-mono text-zinc-400 bg-zinc-800/80 px-2 py-0.5 rounded">
+                      <span className="text-[11px] font-mono text-zinc-300 bg-zinc-800/80 px-2 py-0.5 rounded">
                         {op.industry}
                       </span>
-                      {op.publicationQualityStatus === "VERIFIED" ? (
-                        <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                          VERIFIED
+                      {isVerified ? (
+                        <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
+                          <ShieldCheck className="w-3 h-3" /> VERIFIED
                         </span>
                       ) : (
-                        <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                          EARLY HYPOTHESIS — UNVERIFIED
-                        </span>
-                      )}
-                      {op.publishedAt && (
-                        <span className="text-[11px] font-mono text-zinc-500">
-                          {new Date(op.publishedAt).toISOString().split("T")[0]}
+                        <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 inline-flex items-center gap-1">
+                          <HelpCircle className="w-3 h-3" /> HYPOTHESIS
                         </span>
                       )}
                     </div>
                     <ScoreBadge score={op.opportunityScore} />
                   </div>
 
-                  <h3 className="text-lg font-semibold text-white">
-                    <Link href={`/opportunities/${op.slug}`} className="hover:text-indigo-400 transition-colors">
+                  <h3 className="text-base font-bold text-white leading-snug">
+                    <Link
+                      href={`/opportunities/${op.slug}`}
+                      className="hover:text-indigo-400 transition-colors"
+                    >
                       {op.title}
                     </Link>
                   </h3>
 
-                  {/* 1. Specific Problem & Affected Customer */}
-                  <div className="space-y-1.5 text-xs">
-                    <p className="text-sm text-zinc-300 leading-relaxed">
-                      <strong className="text-zinc-100">Problem:</strong> {op.problemStatement || op.summary}
-                    </p>
-                    <p className="text-zinc-400">
-                      <strong className="text-zinc-300">Affected Customer / Buyer:</strong>{" "}
-                      {op.buyer.replace("[Assumption] Inferred Buyer: ", "[Assumption] ")}
-                    </p>
-                  </div>
+                  <p className="text-xs text-zinc-300 leading-relaxed line-clamp-2">
+                    {op.problemStatement || op.summary}
+                  </p>
 
-                  {/* 2. Proposed Product & Existing Alternatives */}
-                  <div className="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800/80 space-y-1.5 text-xs">
-                    {op.proposedProduct && (
-                      <div className="text-zinc-300">
-                        <span className="text-indigo-400 font-semibold">Proposed Product:</span>{" "}
-                        {op.proposedProduct}
-                      </div>
-                    )}
-                    <div className="text-zinc-400">
-                      <span className="text-zinc-300 font-semibold">Existing Alternatives:</span>{" "}
-                      {alternativesList}
-                    </div>
-                  </div>
-
-                  {/* 3. Cited Source Evidence & Dates */}
-                  {op.evidenceLinks && op.evidenceLinks.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-wider">
-                        Cited Source Evidence ({op.evidenceLinks.length}):
-                      </div>
-                      <div className="space-y-1">
-                        {op.evidenceLinks.slice(0, 2).map((link, idx) => {
-                          const sig = link.signal as any;
-                          const pubDate = sig?.publishedAt
-                            ? new Date(sig.publishedAt).toISOString().split("T")[0]
-                            : (link as any).createdAt
-                            ? new Date((link as any).createdAt).toISOString().split("T")[0]
-                            : "";
-                          return (
-                            <div key={idx} className="text-xs text-zinc-400 flex items-start gap-1.5">
-                              <span className="text-indigo-400 font-mono shrink-0">
-                                [{sig?.sourceName || "Source"}{pubDate ? ` · ${pubDate}` : ""}]
-                              </span>
-                              {sig?.canonicalUrl ? (
-                                <a
-                                  href={sig.canonicalUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-zinc-300 hover:text-indigo-300 underline decoration-zinc-700 truncate"
-                                >
-                                  {sig.sourceTitle || link.claimSnippet}
-                                </a>
-                              ) : (
-                                <span className="truncate">{link.claimSnippet}</span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 4. Commercial Indicators, Assumptions, Evidence Gaps & Next Validation Step */}
-                  <div className="space-y-1 text-xs text-zinc-400 border-t border-zinc-800/60 pt-2.5">
-                    <div>
-                      <strong className="text-zinc-300">Commercial Indicator:</strong>{" "}
-                      <span>{commercialIndicator}</span>
+                  {/* Compact Key Metrics */}
+                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-zinc-950/70 border border-zinc-800/80 text-[11px]">
+                    <div className="min-w-0">
+                      <span className="text-zinc-500 block">Buyer</span>
+                      <strong className="text-zinc-200 truncate block">
+                        {op.buyer.replace("[Assumption] Inferred Buyer: ", "")}
+                      </strong>
                     </div>
                     <div>
-                      <strong className="text-amber-400/90">Key Assumption &amp; Gap:</strong>{" "}
-                      <span>{primaryAssumption} — {primaryGap}</span>
+                      <span className="text-zinc-500 block">Est. MVP</span>
+                      <strong className="text-zinc-200 font-mono">
+                        {formatMoneyRange(op.costRange)}
+                      </strong>
                     </div>
-                    {op.recommendedExperiment && (
-                      <div>
-                        <strong className="text-emerald-400/90">Next Validation Step:</strong>{" "}
-                        <span>{op.recommendedExperiment}</span>
-                      </div>
-                    )}
+                    <div>
+                      <span className="text-zinc-500 block">Time to MVP</span>
+                      <strong className="text-zinc-200 font-mono">
+                        {op.timeToMvpWeeks.min}–{op.timeToMvpWeeks.max} wks
+                      </strong>
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-3 pt-3 border-t border-zinc-800/60">
+                <div className="space-y-3 pt-2 border-t border-zinc-800/70">
                   <ConfidenceMeter confidence={op.confidenceScore} />
-                  <div className="flex items-center justify-between text-xs text-zinc-400 flex-wrap gap-2">
-                    <div>
-                      <span className="text-zinc-500">Est. MVP:</span>{" "}
-                      <span className="text-zinc-200 font-mono font-medium">
-                        {formatMoneyRange(op.costRange)}
-                      </span>
-                    </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <WatchOpportunityButton opportunitySlug={op.slug} size="sm" />
                     <Link
                       href={`/opportunities/${op.slug}`}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-400 hover:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 px-3 py-1.5 rounded-lg border border-indigo-500/20 transition-colors"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-400 hover:text-indigo-300"
                     >
-                      <span>Full Opportunity Brief</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      Read Blueprint <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </div>
                 </div>
