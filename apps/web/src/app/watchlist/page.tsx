@@ -225,11 +225,16 @@ export default function WatchlistPage() {
                     <Bell className="w-4 h-4" />
                   </div>
                   <div>
-                    <h2 className="text-sm font-bold text-white">
-                      Radar Alerts & Digest Delivery
-                    </h2>
-                    <p className="text-xs text-zinc-400">
-                      Stay in the loop when new evidence strengthens your watched opportunities.
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-sm font-bold text-white">
+                        Radar Alerts & Digest Preferences
+                      </h2>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/25">
+                        PREFERENCES SAVED · EMAIL DISPATCH NOT YET ACTIVE
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      Your choices are saved to your account, but automated email delivery and scheduled digest dispatch are not yet enabled in production.
                     </p>
                   </div>
                 </div>
