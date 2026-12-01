@@ -3249,6 +3249,17 @@ export async function executeManualStagingIngestion(
                 currentStats.persisted++;
                 currentStats.persistedUrls.push(canonicalUrl);
 
+                if (validPublishedAt.getTime() >= freshWindowCutoffMs) {
+                  freshSignals14dSaved.push({
+                    rawSignalId: rawRecord.id,
+                    sourceKey: src.key,
+                    sourceName: src.name,
+                    title: rawRecord.title || sanitizedExcerpt.slice(0, 100),
+                    url: canonicalUrl,
+                    publishedAt: validPublishedAt.toISOString(),
+                  });
+                }
+
                 if (!batchMaxPublishedAt || validPublishedAt > batchMaxPublishedAt) {
                   batchMaxPublishedAt = validPublishedAt;
                 }
@@ -3323,6 +3334,8 @@ export async function executeManualStagingIngestion(
                 sourceKey: src.key,
                 sourceId: src.id,
                 sourceName: src.name,
+                publishedAt: (rawRecord.publishedAt || validPublishedAt).toISOString(),
+                sourceUrl: canonicalUrl,
               });
             }
           }
