@@ -703,7 +703,7 @@ describe("Discovery Feed Service & DTO Isolation Suite", () => {
   });
 
   it("ensures news, research papers, and CVEs are not labeled 'top pain' unless containing evidence of user friction", async () => {
-    const baseNow = new Date("2026-10-14T21:45:00.000Z");
+    const baseNow = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
 
     const mockRawSignals = [
       // 1. Research paper from arXiv (scientific preprint, no user friction)
