@@ -39,9 +39,13 @@ interface PersonalMeta {
   updatedAt?: string;
 }
 
-const LAST_VISIT_KEY = "buildworth_last_visit_at";
-const PERSONAL_META_KEY = "buildworth_opportunity_personal_meta_v1";
+const LAST_VISIT_KEY_PREFIX = "buildworth_last_visit_at";
+const PERSONAL_META_KEY_PREFIX = "buildworth_opportunity_personal_meta_v1";
 const VIEW_MODE_KEY = "buildworth_feed_view_mode";
+
+function getScopedStorageKey(prefix: string, userId?: string): string {
+  return `${prefix}:${userId ? `user:${userId}` : "anon"}`;
+}
 
 function formatRelativeDate(dateInput?: string): string {
   if (!dateInput) return "Recently";
@@ -130,38 +134,45 @@ export function OpportunityFeedClient() {
   const [digestEnabled, setDigestEnabled] = useState<boolean | null>(null);
   const [digestSaving, setDigestSaving] = useState(false);
 
+  const scopedLastVisitKey = getScopedStorageKey(LAST_VISIT_KEY_PREFIX, user?.id);
+  const scopedPersonalMetaKey = getScopedStorageKey(PERSONAL_META_KEY_PREFIX, user?.id);
+
   useEffect(() => {
     try {
       const savedView = localStorage.getItem(VIEW_MODE_KEY);
       if (savedView === "COMPACT" || savedView === "DETAILED") {
         setViewMode(savedView);
       }
-      const rawMeta = localStorage.getItem(PERSONAL_META_KEY);
+      const rawMeta = localStorage.getItem(scopedPersonalMetaKey);
       if (rawMeta) {
         setPersonalMeta(JSON.parse(rawMeta));
+      } else {
+        setPersonalMeta({});
       }
-      const prevVisit = localStorage.getItem(LAST_VISIT_KEY);
+      const prevVisit = localStorage.getItem(scopedLastVisitKey);
       if (prevVisit) {
         const parsed = Number(prevVisit);
         if (!Number.isNaN(parsed)) setLastVisitAt(parsed);
       } else {
-        // First-time visitor: treat last 48h as fresh drop
+        // First-time visitor for this user scope: treat last 48h as fresh drop
         setLastVisitAt(Date.now() - 48 * 60 * 60 * 1000);
       }
+      setDismissedDeltaBanner(false);
+      setOnlyUnseen(false);
     } catch {
-      // Ignore storage errors
+      setPersonalMeta({});
     }
 
     const handleBeforeUnload = () => {
       try {
-        localStorage.setItem(LAST_VISIT_KEY, String(Date.now()));
+        localStorage.setItem(scopedLastVisitKey, String(Date.now()));
       } catch {}
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };
-  }, []);
+  }, [scopedLastVisitKey, scopedPersonalMetaKey]);
 
   useEffect(() => {
     if (!user) {
@@ -211,7 +222,7 @@ export function OpportunityFeedClient() {
   const persistPersonalMeta = (next: Record<string, PersonalMeta>) => {
     setPersonalMeta(next);
     try {
-      localStorage.setItem(PERSONAL_META_KEY, JSON.stringify(next));
+      localStorage.setItem(scopedPersonalMetaKey, JSON.stringify(next));
     } catch {}
   };
 
@@ -276,7 +287,7 @@ export function OpportunityFeedClient() {
     setOnlyUnseen(false);
     setDismissedDeltaBanner(true);
     try {
-      localStorage.setItem(LAST_VISIT_KEY, String(now));
+      localStorage.setItem(scopedLastVisitKey, String(now));
     } catch {}
   };
 
@@ -465,6 +476,7 @@ export function OpportunityFeedClient() {
           <button
             onClick={handleToggleWeeklyDigest}
             disabled={digestSaving}
+            title="Saves your weekly digest preference to your account. Automated email delivery is not yet active in production."
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
               digestEnabled
                 ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
@@ -473,7 +485,7 @@ export function OpportunityFeedClient() {
           >
             <Bell className="w-3.5 h-3.5" />
             <span>
-              {digestEnabled ? "Weekly Digest On" : "Get Weekly Briefs"}
+              {digestEnabled ? "Digest Pref Saved (Email Soon)" : "Save Digest Preference"}
             </span>
           </button>
         </div>

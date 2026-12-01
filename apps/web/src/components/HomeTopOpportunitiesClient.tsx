@@ -76,6 +76,24 @@ export function HomeTopOpportunitiesClient() {
     year: "numeric",
   });
 
+  const spotlightBriefDate = opportunityOfTheDay
+    ? new Date(
+        opportunityOfTheDay.briefCreationDate || opportunityOfTheDay.publishedAt,
+      ).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : null;
+
+  const spotlightSourceDate = opportunityOfTheDay?.sourcePublicationDate
+    ? new Date(opportunityOfTheDay.sourcePublicationDate).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : null;
+
   return (
     <section className="space-y-8">
       {/* Opportunity of the Day Spotlight */}
@@ -84,9 +102,14 @@ export function HomeTopOpportunitiesClient() {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                <Sparkles className="w-3.5 h-3.5" /> Opportunity of the Day
+                <Sparkles className="w-3.5 h-3.5" /> Daily Spotlight · {todayLabel}
               </span>
-              <span className="text-xs font-mono text-zinc-400">{todayLabel}</span>
+              {spotlightBriefDate && (
+                <span className="text-[11px] font-mono text-zinc-400 bg-zinc-900/90 border border-zinc-800 px-2 py-0.5 rounded">
+                  Published: {spotlightBriefDate}
+                  {spotlightSourceDate ? ` · Source: ${spotlightSourceDate}` : ""}
+                </span>
+              )}
               <span className="text-xs font-mono text-zinc-300 bg-zinc-800/80 px-2 py-0.5 rounded">
                 {opportunityOfTheDay.industry}
               </span>
@@ -104,9 +127,14 @@ export function HomeTopOpportunitiesClient() {
                   {opportunityOfTheDay.title}
                 </Link>
               </h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                {opportunityOfTheDay.problemStatement || opportunityOfTheDay.summary}
-              </p>
+              {(() => {
+                const bodyText = opportunityOfTheDay.problemStatement || opportunityOfTheDay.summary;
+                const isDuplicate =
+                  bodyText?.trim().toLowerCase() === opportunityOfTheDay.title.trim().toLowerCase();
+                return !isDuplicate && bodyText ? (
+                  <p className="text-sm text-zinc-300 leading-relaxed">{bodyText}</p>
+                ) : null;
+              })()}
 
               {opportunityOfTheDay.proposedProduct && (
                 <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800/80 text-xs text-zinc-300">
