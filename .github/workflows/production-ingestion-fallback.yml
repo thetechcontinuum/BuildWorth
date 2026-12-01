@@ -105,10 +105,22 @@ jobs:
               counters: .counters,
               hasMorePending: .summary.hasMorePending,
               remainingBacklogCount: .summary.remainingBacklogCount,
+              freshSignals14dCount: .summary.freshSignals14dCount,
+              newBriefsFromFreshSignalsCount: .summary.newBriefsFromFreshSignalsCount,
+              existingBriefsWithNewEvidenceCount: .summary.existingBriefsWithNewEvidenceCount,
               publishedSlugs: .publishedSlugs,
               startedAt: .startedAt,
               completedAt: .completedAt
             }' 2>/dev/null || echo "$HTTP_BODY"
+
+            echo "=== Fresh 14-Day Signals Saved (Pass $PASS) ==="
+            echo "$HTTP_BODY" | jq '.summary.freshSignals14dSaved // []' 2>/dev/null
+
+            echo "=== New Briefs From Fresh Signals (Pass $PASS) ==="
+            echo "$HTTP_BODY" | jq '.summary.newBriefsFromFreshSignals // []' 2>/dev/null
+
+            echo "=== Existing Briefs With Genuine New Evidence (Pass $PASS) ==="
+            echo "$HTTP_BODY" | jq '.summary.existingBriefsWithNewEvidence // []' 2>/dev/null
 
             echo "=== Candidate Evaluations (Pass $PASS) ==="
             echo "$HTTP_BODY" | jq '.summary.candidateEvaluations[] | {
@@ -130,10 +142,10 @@ jobs:
             }' 2>/dev/null
 
             HAS_MORE=$(echo "$HTTP_BODY" | jq -r '.summary.hasMorePending // false' 2>/dev/null || echo "false")
-            PUBLISHED_COUNT=$(echo "$HTTP_BODY" | jq -r '.counters.published // 0' 2>/dev/null || echo "0")
+            CREATED_COUNT=$(echo "$HTTP_BODY" | jq -r '.counters.created // 0' 2>/dev/null || echo "0")
 
-            if [ "$HAS_MORE" != "true" ] || [ "$PUBLISHED_COUNT" -ge 3 ]; then
-              echo "Backlog processing complete or target briefs reached (hasMorePending=$HAS_MORE, published=$PUBLISHED_COUNT)."
+            if [ "$HAS_MORE" != "true" ] || [ "$CREATED_COUNT" -ge 3 ]; then
+              echo "Backlog processing complete or target new briefs reached (hasMorePending=$HAS_MORE, created=$CREATED_COUNT)."
               break
             fi
             sleep 2

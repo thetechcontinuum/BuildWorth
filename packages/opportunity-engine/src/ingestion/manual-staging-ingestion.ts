@@ -2322,8 +2322,10 @@ export async function executeManualStagingIngestion(
 
   const startTime = Date.now();
   const deadline = startTime + executionTimeoutMs;
-  const collectionDeadline = startTime + Math.min(15000, Math.floor(executionTimeoutMs * 0.35));
-  const aiDeadline = startTime + Math.min(32000, Math.floor(executionTimeoutMs * 0.65));
+  const collectionDeadline = startTime + Math.min(11000, Math.floor(executionTimeoutMs * 0.25));
+  const aiDeadline = startTime + Math.min(35000, Math.floor(executionTimeoutMs * 0.74));
+  const freshWindowCutoffMs = startTime - 14 * 24 * 60 * 60 * 1000;
+  const freshWindowSinceDate = new Date(freshWindowCutoffMs);
   const claimToken = crypto.randomUUID();
   const now = new Date();
   const lockedUntil = new Date(now.getTime() + leaseDurationMs);
@@ -2907,7 +2909,18 @@ export async function executeManualStagingIngestion(
       sourceKey: string;
       sourceId: string;
       sourceName: string;
+      publishedAt?: string;
+      sourceUrl?: string;
     }[] = [];
+
+    const freshSignals14dSaved: Array<{
+      rawSignalId: string;
+      sourceKey: string;
+      sourceName: string;
+      title: string;
+      url: string;
+      publishedAt: string;
+    }> = [];
 
     // Target live searches using explicit target queries or default focused domain queries for DevOps and AI tooling
     let targetQueries: string[] = options.targetQueries && options.targetQueries.length > 0
@@ -2950,8 +2963,8 @@ export async function executeManualStagingIngestion(
 
     const loopStartTime = Date.now();
     const effectiveCollectionDeadline = Math.min(
-      deadline - 12000,
-      Math.max(collectionDeadline, loopStartTime + Math.min(18000, Math.floor(executionTimeoutMs * 0.42))),
+      deadline - 16000,
+      Math.max(collectionDeadline, loopStartTime + Math.min(12000, Math.floor(executionTimeoutMs * 0.28))),
     );
 
     for (let srcIndex = 0; srcIndex < activeSources.length; srcIndex++) {
@@ -3057,6 +3070,7 @@ export async function executeManualStagingIngestion(
                 limit: limitCount,
                 query: queryStr,
                 checkpoint,
+                since: freshWindowSinceDate,
                 page,
                 searchType: "DISCOVERY",
               }),
@@ -3399,6 +3413,17 @@ export async function executeManualStagingIngestion(
                       currentStats.persisted++;
                       currentStats.persistedUrls.push(canonicalUrl);
 
+                      if (validPublishedAt.getTime() >= freshWindowCutoffMs) {
+                        freshSignals14dSaved.push({
+                          rawSignalId: rawRecord.id,
+                          sourceKey: src.key,
+                          sourceName: src.name,
+                          title: rawRecord.title || sanitizedExcerpt.slice(0, 100),
+                          url: canonicalUrl,
+                          publishedAt: validPublishedAt.toISOString(),
+                        });
+                      }
+
                       if (!batchMaxPublishedAt || validPublishedAt > batchMaxPublishedAt) {
                         batchMaxPublishedAt = validPublishedAt;
                       }
@@ -3465,6 +3490,8 @@ export async function executeManualStagingIngestion(
                       sourceKey: src.key,
                       sourceId: src.id,
                       sourceName: src.name,
+                      publishedAt: (rawRecord.publishedAt || validPublishedAt).toISOString(),
+                      sourceUrl: canonicalUrl,
                     });
                   }
                 }
@@ -3571,6 +3598,12 @@ export async function executeManualStagingIngestion(
     let remainingBacklogCount = 0;
     const alreadyPresentRawIds = new Set(sanitizedSignalsToProcess.map((s) => s.rawSignalId));
     const preProcessedClusterCandidates: ClusterCandidate[] = [];
+    const deferredPreProcessedItems: Array<{
+      id: string;
+      problemSummary: string;
+      vertical: string;
+      publishedAtMs: number;
+    }> = [];
 
     // A) Process persisted but unnormalized RawSignals
     try {
@@ -3749,20 +3782,18 @@ export async function executeManualStagingIngestion(
           continue;
         }
 
-        // If already processed in a prior run and valid, reuse its extracted problemSummary directly without burning LLM budget
+        // If already processed in a prior run and valid, defer embedding until after fresh signals are classified
         if (sig.isProcessed === true && sigSummary.length >= 15 && sig.signalType !== "NOISE") {
-          if (preProcessedClusterCandidates.length < maxHistoricalSignals) {
-            try {
-              const emb = await aiProvider.generateEmbedding(sigSummary);
-              preProcessedClusterCandidates.push({
-                id: sig.id,
-                problemSummary: sigSummary,
-                vertical: String(sigMeta.vertical || "Software Engineering & DevOps"),
-                embedding: emb.embedding,
-              });
-              alreadyPresentRawIds.add(sig.rawSignal.id);
-              historicalSignalsCount++;
-            } catch {}
+          if (deferredPreProcessedItems.length < Math.min(maxHistoricalSignals, 8)) {
+            const pubMs = sig.rawSignal?.publishedAt ? new Date(sig.rawSignal.publishedAt).getTime() : 0;
+            deferredPreProcessedItems.push({
+              id: sig.id,
+              problemSummary: sigSummary,
+              vertical: String(sigMeta.vertical || "Software Engineering & DevOps"),
+              publishedAtMs: Number.isNaN(pubMs) ? 0 : pubMs,
+            });
+            alreadyPresentRawIds.add(sig.rawSignal.id);
+            historicalSignalsCount++;
           }
           continue;
         }
@@ -3777,6 +3808,8 @@ export async function executeManualStagingIngestion(
             sourceKey: srcKey,
             sourceId: sig.rawSignal.source.id,
             sourceName: sig.rawSignal.source.name,
+            publishedAt: sig.rawSignal.publishedAt ? new Date(sig.rawSignal.publishedAt).toISOString() : undefined,
+            sourceUrl: sig.canonicalUrl || sig.rawSignal.sourceUrl,
           });
           alreadyPresentRawIds.add(sig.rawSignal.id);
           historicalSignalsCount++;
@@ -3789,25 +3822,32 @@ export async function executeManualStagingIngestion(
 
     const currentSignalsCount = sanitizedSignalsToProcess.length;
 
-    // Sort signals to process so concrete customer complaints & workarounds from high-signal sources are classified first
-    if (sanitizedSignalsToProcess.length > 6) {
+    // Sort signals so FRESH signals (published in last 14 days) with concrete buyer problems/workarounds come FIRST
+    if (sanitizedSignalsToProcess.length > 1) {
       const prioMap: Record<string, number> = {
         hackernews: 1,
         github: 2,
         discourse: 3,
-        stackexchange: 4,
-        lemmy: 5,
-        reddit: 6,
-        devto: 7,
-        lobsters: 8,
+        lemmy: 4,
+        lobsters: 5,
+        devto: 6,
+        stackexchange: 7,
+        reddit: 8,
         mastodon: 9,
         ted: 10,
       };
       sanitizedSignalsToProcess.sort((a, b) => {
+        const aPub = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
+        const bPub = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+        const aFresh = aPub >= freshWindowCutoffMs ? 0 : 1;
+        const bFresh = bPub >= freshWindowCutoffMs ? 0 : 1;
+        if (aFresh !== bFresh) return aFresh - bFresh;
         const aConcrete = isConcreteProblemOrWorkaround({ title: a.title, sanitizedExcerpt: a.excerpt }) ? 0 : 1;
         const bConcrete = isConcreteProblemOrWorkaround({ title: b.title, sanitizedExcerpt: b.excerpt }) ? 0 : 1;
         if (aConcrete !== bConcrete) return aConcrete - bConcrete;
-        return (prioMap[a.sourceKey] || 20) - (prioMap[b.sourceKey] || 20);
+        const prioDiff = (prioMap[a.sourceKey] || 20) - (prioMap[b.sourceKey] || 20);
+        if (prioDiff !== 0) return prioDiff;
+        return bPub - aPub;
       });
     }
 
@@ -4070,6 +4110,32 @@ export async function executeManualStagingIngestion(
       }
     }
 
+    // Embed deferred pre-processed unlinked candidates in parallel ONLY if spare AI budget remains
+    if (deferredPreProcessedItems.length > 0 && Date.now() < aiDeadline) {
+      deferredPreProcessedItems.sort((a, b) => b.publishedAtMs - a.publishedAtMs);
+      const embedSlice = deferredPreProcessedItems.slice(0, 6);
+      const embedded = await Promise.all(
+        embedSlice.map(async (pre) => {
+          try {
+            const emb = await aiProvider.generateEmbedding(pre.problemSummary);
+            return {
+              id: pre.id,
+              problemSummary: pre.problemSummary,
+              vertical: pre.vertical,
+              embedding: emb.embedding,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      for (const item of embedded) {
+        if (item && !clusterCandidates.some((c) => c.id === item.id)) {
+          preProcessedClusterCandidates.push(item);
+        }
+      }
+    }
+
     // Merge any pre-processed unlinked candidates from previous runs
     for (const pre of preProcessedClusterCandidates) {
       if (!clusterCandidates.some((c) => c.id === pre.id)) {
@@ -4242,6 +4308,11 @@ export async function executeManualStagingIngestion(
     }
 
     // Cap existing candidate updates so that newly discovered clusters always have evaluation and publication slots
+    const existingBriefsWithNewEvidence: Array<{
+      slug: string;
+      title: string;
+      addedEvidence: Array<{ url: string; source: string; publishedAt: string | null }>;
+    }> = [];
     const maxExistingUpdates = Math.max(1, Math.min(validExistingCandidates.length, Math.floor(maxCandidates / 2)));
     const existingCandidatesToUpdate = validExistingCandidates.slice(0, maxExistingUpdates);
     let existingEvaluationsCount = 0;
@@ -4376,6 +4447,16 @@ export async function executeManualStagingIngestion(
         }
         contradictingSignals = corroboratingResult.contradictingSignals || [];
         rejectedCorroborationItems = corroboratingResult.rejectedItems || [];
+      }
+
+      // Skip no-op re-updates that add zero new supporting or contradicting evidence to an already-published brief
+      if (
+        newVerifiedSignals.length === 0 &&
+        contradictingSignals.length === 0 &&
+        candidate.status === "PUBLISHED"
+      ) {
+        existingEvaluationsCount++;
+        continue;
       }
 
       const claimLinks = buildEmpiricalClaimLinks(allCandidateSignals);
@@ -4523,6 +4604,18 @@ export async function executeManualStagingIngestion(
         metrics: qualityResult.metrics,
       });
 
+      if (newVerifiedSignals.length > 0) {
+        existingBriefsWithNewEvidence.push({
+          slug: candidate.slug,
+          title: resolvedCandidateTitle,
+          addedEvidence: newVerifiedSignals.map((s) => ({
+            url: s.rawSignal?.sourceUrl || s.normalizedSignal?.canonicalUrl || "",
+            source: s.source?.name || s.source?.key || "Unknown",
+            publishedAt: s.rawSignal?.publishedAt ? new Date(s.rawSignal.publishedAt).toISOString() : null,
+          })),
+        });
+      }
+
       existingEvaluationsCount++;
 
       if (qual.finalStatus === "PUBLISHED" && publishedCount < maxPublishedOpportunities) {
@@ -4538,6 +4631,22 @@ export async function executeManualStagingIngestion(
       }
     }
 
+    const freshSignalUrlsSet = new Set(freshSignals14dSaved.map((f) => f.url));
+    const newBriefsFromFreshSignals = candidateEvaluations
+      .filter(
+        (ce) =>
+          ce.databaseOperation === "CREATED" &&
+          Array.isArray(ce.addedUrls) &&
+          ce.addedUrls.some((u: string) => freshSignalUrlsSet.has(u)),
+      )
+      .map((ce) => ({
+        slug: ce.slug,
+        title: ce.title,
+        status: ce.status,
+        publicationQualityStatus: ce.publicationQualityStatus,
+        supportingUrls: ce.supportingUrls,
+      }));
+
     // 7. Complete the IngestionRun
     const runSummary = {
       sourcesProcessed: activeSources.length,
@@ -4545,6 +4654,12 @@ export async function executeManualStagingIngestion(
       normalizedSignalsCount,
       historicalSignalsCount,
       currentSignalsCount,
+      freshSignals14dCount: freshSignals14dSaved.length,
+      freshSignals14dSaved,
+      newBriefsFromFreshSignalsCount: newBriefsFromFreshSignals.length,
+      newBriefsFromFreshSignals,
+      existingBriefsWithNewEvidenceCount: existingBriefsWithNewEvidence.length,
+      existingBriefsWithNewEvidence,
       candidatesClassifiedCount: clusterCandidates.length,
       matchedToTargetCount,
       unmatchedPoolCount,
